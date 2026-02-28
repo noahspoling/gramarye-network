@@ -30,7 +30,7 @@ struct PendingEvent {
     std::vector<char> payload;  /* for MESSAGE only */
 };
 
-struct Net_Context {
+struct Context {
 #if GRAMARYE_NETWORK_STEAM
     bool steam_ok;
 #else
@@ -45,18 +45,18 @@ struct Net_Context {
 };
 
 static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo);
-static ISteamNetworkingSockets *GetSockets(Net_Context *ctx);
-static ISteamNetworkingUtils *GetUtils(Net_Context *ctx);
-static void RunCallbacks(Net_Context *ctx);
-static void PushEvent(Net_Context *ctx, int type, uintptr_t conn, const void *data, size_t size);
+static ISteamNetworkingSockets *GetSockets(Context *ctx);
+static ISteamNetworkingUtils *GetUtils(Context *ctx);
+static void RunCallbacks(Context *ctx);
+static void PushEvent(Context *ctx, int type, uintptr_t conn, const void *data, size_t size);
 
 #if GRAMARYE_NETWORK_STEAM
 static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo) {
     /* Callback is global; we need to route to our context. We use a single
      * global context for the callback (limitation: one context per process). */
-    extern Net_Context *g_net_callback_ctx;
+    extern Context *g_net_callback_ctx;
     if (!g_net_callback_ctx) return;
-    Net_Context *ctx = g_net_callback_ctx;
+    Context *ctx = g_net_callback_ctx;
 
     int type = NET_EVENT_NONE;
     switch (pInfo->m_info.m_eState) {
@@ -82,9 +82,9 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 }
 #else
 static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo) {
-    extern Net_Context *g_net_callback_ctx;
+    extern Context *g_net_callback_ctx;
     if (!g_net_callback_ctx) return;
-    Net_Context *ctx = g_net_callback_ctx;
+    Context *ctx = g_net_callback_ctx;
     ISteamNetworkingSockets *s = ctx->sockets;
 
     int type = NET_EVENT_NONE;
@@ -109,9 +109,9 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 }
 #endif
 
-Net_Context *g_net_callback_ctx = nullptr;
+Context *g_net_callback_ctx = nullptr;
 
-static ISteamNetworkingSockets *GetSockets(Net_Context *ctx) {
+static ISteamNetworkingSockets *GetSockets(Context *ctx) {
 #if GRAMARYE_NETWORK_STEAM
     return SteamNetworkingSockets();
 #else
@@ -119,7 +119,7 @@ static ISteamNetworkingSockets *GetSockets(Net_Context *ctx) {
 #endif
 }
 
-static ISteamNetworkingUtils *GetUtils(Net_Context *ctx) {
+static ISteamNetworkingUtils *GetUtils(Context *ctx) {
 #if GRAMARYE_NETWORK_STEAM
     return SteamNetworkingUtils();
 #else
@@ -127,7 +127,7 @@ static ISteamNetworkingUtils *GetUtils(Net_Context *ctx) {
 #endif
 }
 
-static void RunCallbacks(Net_Context *ctx) {
+static void RunCallbacks(Context *ctx) {
 #if GRAMARYE_NETWORK_STEAM
     SteamAPI_RunCallbacks();
 #else
@@ -136,7 +136,7 @@ static void RunCallbacks(Net_Context *ctx) {
 #endif
 }
 
-static void PushEvent(Net_Context *ctx, int type, uintptr_t conn, const void *data, size_t size) {
+static void PushEvent(Context *ctx, int type, uintptr_t conn, const void *data, size_t size) {
     PendingEvent e;
     e.type = type;
     e.connection = conn;
@@ -163,7 +163,7 @@ static bool ParseIPv4(const char *address, uint32_t *out_ip) {
 extern "C" {
 
 Net_Context *Net_init(void) {
-    Net_Context *ctx = new (std::nothrow) Net_Context();
+    Context *ctx = new (std::nothrow) Context();
     if (!ctx) return nullptr;
     ctx->poll_group = k_HSteamNetPollGroup_Invalid;
 #if GRAMARYE_NETWORK_STEAM
@@ -195,107 +195,114 @@ Net_Context *Net_init(void) {
         return nullptr;
     }
     ctx->poll_group = pg;
-    return ctx;
+    return reinterpret_cast<Net_Context *>(ctx);
 }
 
 void Net_shutdown(Net_Context *ctx) {
     if (!ctx) return;
-    if (g_net_callback_ctx == ctx)
+    Context *c = reinterpret_cast<Context *>(ctx);
+    if (g_net_callback_ctx == c)
         g_net_callback_ctx = nullptr;
 
-    ISteamNetworkingSockets *s = GetSockets(ctx);
-    if (s && ctx->poll_group != k_HSteamNetPollGroup_Invalid)
-        s->DestroyPollGroup(ctx->poll_group);
-    for (HSteamListenSocket ls : ctx->listen_sockets)
+    ISteamNetworkingSockets *s = GetSockets(c);
+    if (s && c->poll_group != k_HSteamNetPollGroup_Invalid)
+        s->DestroyPollGroup(c->poll_group);
+    for (HSteamListenSocket ls : c->listen_sockets)
         s->CloseListenSocket(ls);
-    ctx->listen_sockets.clear();
+    c->listen_sockets.clear();
 
 #if GRAMARYE_NETWORK_STEAM
-    if (ctx->steam_ok)
+    if (c->steam_ok)
         SteamAPI_Shutdown();
 #endif
-    delete ctx;
+    delete c;
 }
 
 Net_ListenSocket *Net_listen(Net_Context *ctx, uint16_t port) {
     if (!ctx) return nullptr;
+    Context *c = reinterpret_cast<Context *>(ctx);
     SteamNetworkingIPAddr addr;
     SteamNetworkingIPAddr_Clear(&addr);
     SteamAPI_SteamNetworkingIPAddr_SetIPv4(&addr, 0, port);
 
-    HSteamListenSocket h = GetSockets(ctx)->CreateListenSocketIP(addr, 0, nullptr);
+    HSteamListenSocket h = GetSockets(c)->CreateListenSocketIP(addr, 0, nullptr);
     if (h == k_HSteamListenSocket_Invalid)
         return nullptr;
-    ctx->listen_sockets.push_back(h);
+    c->listen_sockets.push_back(h);
     return reinterpret_cast<Net_ListenSocket *>(static_cast<uintptr_t>(h));
 }
 
 void Net_close_listen(Net_Context *ctx, Net_ListenSocket *socket) {
     if (!ctx || !socket) return;
+    Context *c = reinterpret_cast<Context *>(ctx);
     HSteamListenSocket h = static_cast<HSteamListenSocket>(reinterpret_cast<uintptr_t>(socket));
-    GetSockets(ctx)->CloseListenSocket(h);
-    auto &v = ctx->listen_sockets;
+    GetSockets(c)->CloseListenSocket(h);
+    auto &v = c->listen_sockets;
     auto it = std::find(v.begin(), v.end(), h);
     if (it != v.end()) v.erase(it);
 }
 
 Net_Connection Net_connect(Net_Context *ctx, const char *address, uint16_t port) {
     if (!ctx || !address) return 0;
+    Context *c = reinterpret_cast<Context *>(ctx);
     uint32_t ip;
     if (!ParseIPv4(address, &ip)) return 0;
     SteamNetworkingIPAddr addr;
     SteamNetworkingIPAddr_Clear(&addr);
     SteamAPI_SteamNetworkingIPAddr_SetIPv4(&addr, ip, port);
 
-    HSteamNetConnection h = GetSockets(ctx)->ConnectByIPAddress(addr, 0, nullptr);
+    HSteamNetConnection h = GetSockets(c)->ConnectByIPAddress(addr, 0, nullptr);
     if (h == k_HSteamNetConnection_Invalid) return 0;
-    GetSockets(ctx)->SetConnectionPollGroup(h, ctx->poll_group);
+    GetSockets(c)->SetConnectionPollGroup(h, c->poll_group);
     return static_cast<Net_Connection>(h);
 }
 
 int Net_send(Net_Context *ctx, Net_Connection conn, const void *data, size_t size, int reliable) {
     if (!ctx || !data) return -1;
+    Context *c = reinterpret_cast<Context *>(ctx);
     if (size > 512 * 1024) return -1;  /* GNS limit */
     int flags = reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_Unreliable;
-    EResult r = GetSockets(ctx)->SendMessageToConnection(
+    EResult r = GetSockets(c)->SendMessageToConnection(
         static_cast<HSteamNetConnection>(conn), data, static_cast<uint32_t>(size), flags, nullptr);
     return (r == k_EResultOK) ? 0 : -1;
 }
 
 void Net_close_connection(Net_Context *ctx, Net_Connection conn) {
     if (!ctx) return;
-    GetSockets(ctx)->CloseConnection(static_cast<HSteamNetConnection>(conn), 0, nullptr, false);
+    Context *c = reinterpret_cast<Context *>(ctx);
+    GetSockets(c)->CloseConnection(static_cast<HSteamNetConnection>(conn), 0, nullptr, false);
 }
 
 int Net_poll(Net_Context *ctx, Net_Event *out_event) {
     if (!ctx) return 0;
-    RunCallbacks(ctx);
+    Context *c = reinterpret_cast<Context *>(ctx);
+    RunCallbacks(c);
 
-    ISteamNetworkingSockets *s = GetSockets(ctx);
+    ISteamNetworkingSockets *s = GetSockets(c);
     SteamNetworkingMessage_t *msgs[64];
-    int n = s->ReceiveMessagesOnPollGroup(ctx->poll_group, msgs, 64);
+    int n = s->ReceiveMessagesOnPollGroup(c->poll_group, msgs, 64);
     for (int i = 0; i < n; i++) {
         SteamNetworkingMessage_t *m = msgs[i];
-        PushEvent(ctx, NET_EVENT_MESSAGE, static_cast<uintptr_t>(m->m_conn), m->m_pData, m->m_cbSize);
+        PushEvent(c, NET_EVENT_MESSAGE, static_cast<uintptr_t>(m->m_conn), m->m_pData, m->m_cbSize);
         m->Release();
     }
 
     if (!out_event) return 0;
     PendingEvent e;
     {
-        std::lock_guard<std::mutex> lock(ctx->queue_mutex);
-        if (ctx->event_queue.empty()) return 0;
-        e = std::move(ctx->event_queue.front());
-        ctx->event_queue.pop_front();
+        std::lock_guard<std::mutex> lock(c->queue_mutex);
+        if (c->event_queue.empty()) return 0;
+        e = std::move(c->event_queue.front());
+        c->event_queue.pop_front();
     }
     out_event->type = static_cast<Net_EventType>(e.type);
     out_event->connection = e.connection;
     if (e.type == NET_EVENT_MESSAGE && !e.payload.empty()) {
-        ctx->last_message = std::move(e.payload);
-        out_event->data = ctx->last_message.data();
-        out_event->size = ctx->last_message.size();
+        c->last_message = std::move(e.payload);
+        out_event->data = c->last_message.data();
+        out_event->size = c->last_message.size();
     } else {
-        ctx->last_message.clear();
+        c->last_message.clear();
         out_event->data = nullptr;
         out_event->size = 0;
     }
