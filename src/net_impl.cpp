@@ -18,6 +18,7 @@
 #include "steam/steamnetworkingsockets.h"
 #include "steam/isteamnetworkingutils.h"
 #else
+#include "steam/steamnetworkingsockets.h"
 #include "steam/steamnetworkingsockets_flat.h"
 #include "steam/steamnetworkingtypes.h"
 #endif
@@ -175,9 +176,15 @@ Net_Context *Net_init(void) {
     g_net_callback_ctx = ctx;
     SteamNetworkingUtils()->SetGlobalCallback_SteamNetConnectionStatusChanged(OnSteamNetConnectionStatusChanged);
 #else
+    SteamNetworkingErrMsg errMsg;
+    if (!GameNetworkingSockets_Init(nullptr, errMsg)) {
+        delete ctx;
+        return nullptr;
+    }
     ctx->sockets = SteamAPI_SteamNetworkingSockets_v009();
     ctx->utils = SteamAPI_SteamNetworkingUtils_v003();
     if (!ctx->sockets || !ctx->utils) {
+        GameNetworkingSockets_Kill();
         delete ctx;
         return nullptr;
     }
@@ -190,6 +197,8 @@ Net_Context *Net_init(void) {
         g_net_callback_ctx = nullptr;
 #if GRAMARYE_NETWORK_STEAM
         SteamAPI_Shutdown();
+#else
+        GameNetworkingSockets_Kill();
 #endif
         delete ctx;
         return nullptr;
@@ -214,6 +223,8 @@ void Net_shutdown(Net_Context *ctx) {
 #if GRAMARYE_NETWORK_STEAM
     if (c->steam_ok)
         SteamAPI_Shutdown();
+#else
+    GameNetworkingSockets_Kill();
 #endif
     delete c;
 }
