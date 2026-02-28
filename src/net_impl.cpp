@@ -222,7 +222,7 @@ Net_ListenSocket *Net_listen(Net_Context *ctx, uint16_t port) {
     if (!ctx) return nullptr;
     Context *c = reinterpret_cast<Context *>(ctx);
     SteamNetworkingIPAddr addr;
-    SteamNetworkingIPAddr_Clear(&addr);
+    SteamAPI_SteamNetworkingIPAddr_Clear(&addr);
     SteamAPI_SteamNetworkingIPAddr_SetIPv4(&addr, 0, port);
 
     HSteamListenSocket h = GetSockets(c)->CreateListenSocketIP(addr, 0, nullptr);
@@ -248,7 +248,7 @@ Net_Connection Net_connect(Net_Context *ctx, const char *address, uint16_t port)
     uint32_t ip;
     if (!ParseIPv4(address, &ip)) return 0;
     SteamNetworkingIPAddr addr;
-    SteamNetworkingIPAddr_Clear(&addr);
+    SteamAPI_SteamNetworkingIPAddr_Clear(&addr);
     SteamAPI_SteamNetworkingIPAddr_SetIPv4(&addr, ip, port);
 
     HSteamNetConnection h = GetSockets(c)->ConnectByIPAddress(addr, 0, nullptr);
