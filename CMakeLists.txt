@@ -74,6 +74,8 @@ else()
         GIT_SHALLOW TRUE
     )
     FetchContent_MakeAvailable(GameNetworkingSockets)
+    # Required when linking the static GNS into a shared library (e.g. libgramarye-network.so)
+    set_target_properties(GameNetworkingSockets_s PROPERTIES POSITION_INDEPENDENT_CODE ON)
     message(STATUS "gramarye-network: Building with standalone GameNetworkingSockets")
 endif()
 
