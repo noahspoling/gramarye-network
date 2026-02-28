@@ -1,0 +1,31 @@
+# Build
+build/
+build_*/
+cmake-build-*/
+out/
+*.user
+*.suo
+*.sln.docstates
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Steamworks SDK (optional, not in repo)
+steamworks/
+sdk/
