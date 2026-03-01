@@ -76,8 +76,13 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
             return;
     }
     if (type == NET_EVENT_CONNECTING && pInfo->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid) {
-        /* Server: accept incoming */
+        /* Server: accept incoming and add to poll group so we receive messages */
         SteamNetworkingSockets()->AcceptConnection(pInfo->m_hConn);
+        SteamNetworkingSockets()->SetConnectionPollGroup(pInfo->m_hConn, ctx->poll_group);
+    }
+    if ((type == NET_EVENT_CONNECTED) && (pInfo->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid)) {
+        /* Server: ensure accepted connection is in poll group (in case Connecting path wasn't enough) */
+        SteamNetworkingSockets()->SetConnectionPollGroup(pInfo->m_hConn, ctx->poll_group);
     }
     PushEvent(ctx, type, static_cast<uintptr_t>(pInfo->m_hConn), nullptr, 0);
 }
@@ -92,12 +97,16 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
     switch (pInfo->m_info.m_eState) {
         case k_ESteamNetworkingConnectionState_Connecting:
             type = NET_EVENT_CONNECTING;
-            if (pInfo->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid)
+            if (pInfo->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid) {
                 SteamAPI_ISteamNetworkingSockets_AcceptConnection(s, pInfo->m_hConn);
+                SteamAPI_ISteamNetworkingSockets_SetConnectionPollGroup(s, pInfo->m_hConn, ctx->poll_group);
+            }
             break;
         case k_ESteamNetworkingConnectionState_Connected:
         case k_ESteamNetworkingConnectionState_FindingRoute:
             type = NET_EVENT_CONNECTED;
+            if (pInfo->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid)
+                SteamAPI_ISteamNetworkingSockets_SetConnectionPollGroup(s, pInfo->m_hConn, ctx->poll_group);
             break;
         case k_ESteamNetworkingConnectionState_ClosedByPeer:
         case k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
