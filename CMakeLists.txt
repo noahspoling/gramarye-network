@@ -39,8 +39,12 @@ else()
     message(STATUS "gramarye-libcore already available (from parent project)")
 endif()
 
-# Backend: Steamworks or standalone GameNetworkingSockets
-if(BUILD_STEAM)
+# Backend: Emscripten stub, Steamworks, or standalone GameNetworkingSockets
+if(EMSCRIPTEN)
+    set(NET_SOURCES src/net_stub.c)
+    message(STATUS "gramarye-network: Building Emscripten stub (no network)")
+elseif(BUILD_STEAM)
+    set(NET_SOURCES src/net_impl.cpp)
     if(NOT STEAMWORKS_SDK OR NOT EXISTS "${STEAMWORKS_SDK}")
         message(FATAL_ERROR "BUILD_STEAM=ON requires STEAMWORKS_SDK (or Steamworks_ROOT) set to a valid Steamworks SDK path")
     endif()
@@ -60,6 +64,7 @@ if(BUILD_STEAM)
     endif()
     message(STATUS "gramarye-network: Building with Steamworks SDK at ${STEAMWORKS_SDK}")
 else()
+    set(NET_SOURCES src/net_impl.cpp)
     # Standalone: Fetch GameNetworkingSockets (requires OpenSSL and Protobuf on the system)
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -79,9 +84,6 @@ else()
     message(STATUS "gramarye-network: Building with standalone GameNetworkingSockets")
 endif()
 
-# Library source
-set(NET_SOURCES src/net_impl.cpp)
-
 add_library(gramarye-network ${NET_SOURCES})
 
 target_include_directories(gramarye-network PUBLIC
@@ -91,7 +93,9 @@ target_include_directories(gramarye-network PUBLIC
 
 target_link_libraries(gramarye-network PUBLIC gramarye-libcore)
 
-if(BUILD_STEAM)
+if(EMSCRIPTEN)
+    # Stub has no extra deps beyond gramarye-libcore (already PUBLIC)
+elseif(BUILD_STEAM)
     target_include_directories(gramarye-network PRIVATE ${STEAMWORKS_INCLUDE})
     target_link_libraries(gramarye-network PRIVATE ${STEAMWORKS_LIB})
     target_compile_definitions(gramarye-network PRIVATE GRAMARYE_NETWORK_STEAM=1)
